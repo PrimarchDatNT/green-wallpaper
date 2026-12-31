@@ -1,13 +1,13 @@
 # Green Wallpaper
 
-[Tiếng Việt](README.md) · **English**
+[English](README.md) · **Tiếng Việt**
 
-16 dark green wallpapers with a frog, the code that generates them, and two matching VS Code extensions: the
-**Frog Green** color theme and the **Papirus Teal Dark** icon theme.
+16 hình nền xanh lá tông tối có chú ếch, kèm code sinh ảnh, theme VS Code **Frog Green** và bộ icon **Papirus Teal Dark**
+cùng tông màu.
 
-## Wallpapers
+## Hình nền
 
-Every design comes in three sizes in [`final/`](final). Click an image to open the 4K version.
+Mỗi mẫu có sẵn ba cỡ trong [`final/`](final). Bấm vào ảnh để mở bản 4K.
 
 | | | | |
 | :-: | :-: | :-: | :-: |
@@ -16,25 +16,25 @@ Every design comes in three sizes in [`final/`](final). Click an image to open t
 | [![Fluid Folds Bright](previews/thumbs/green-fluid-folds-bright.jpg)](final/3840x2160/green-fluid-folds-bright.png)<br>**Fluid Folds Bright**<br>[1080p](final/1920x1080/green-fluid-folds-bright.png) · [1440p](final/2560x1440/green-fluid-folds-bright.png) · [4K](final/3840x2160/green-fluid-folds-bright.png) | [![Liquid](previews/thumbs/green-liquid.jpg)](final/3840x2160/green-liquid.png)<br>**Liquid**<br>[1080p](final/1920x1080/green-liquid.png) · [1440p](final/2560x1440/green-liquid.png) · [4K](final/3840x2160/green-liquid.png) | [![Liquid Bright](previews/thumbs/green-liquid-bright.jpg)](final/3840x2160/green-liquid-bright.png)<br>**Liquid Bright**<br>[1080p](final/1920x1080/green-liquid-bright.png) · [1440p](final/2560x1440/green-liquid-bright.png) · [4K](final/3840x2160/green-liquid-bright.png) | [![Soft Orbs](previews/thumbs/green-soft-orbs.jpg)](final/3840x2160/green-soft-orbs.png)<br>**Soft Orbs**<br>[1080p](final/1920x1080/green-soft-orbs.png) · [1440p](final/2560x1440/green-soft-orbs.png) · [4K](final/3840x2160/green-soft-orbs.png) |
 | [![Soft Orbs Bright](previews/thumbs/green-soft-orbs-bright.jpg)](final/3840x2160/green-soft-orbs-bright.png)<br>**Soft Orbs Bright**<br>[1080p](final/1920x1080/green-soft-orbs-bright.png) · [1440p](final/2560x1440/green-soft-orbs-bright.png) · [4K](final/3840x2160/green-soft-orbs-bright.png) | [![Aurora Ribbons](previews/thumbs/green-aurora-ribbons.jpg)](final/3840x2160/green-aurora-ribbons.png)<br>**Aurora Ribbons**<br>[1080p](final/1920x1080/green-aurora-ribbons.png) · [1440p](final/2560x1440/green-aurora-ribbons.png) · [4K](final/3840x2160/green-aurora-ribbons.png) | [![Neon Frog](previews/thumbs/green-neon-frog.jpg)](final/3840x2160/green-neon-frog.png)<br>**Neon Frog**<br>[1080p](final/1920x1080/green-neon-frog.png) · [1440p](final/2560x1440/green-neon-frog.png) · [4K](final/3840x2160/green-neon-frog.png) | [![Topo Leaf](previews/thumbs/green-topo-leaf.jpg)](final/3840x2160/green-topo-leaf.png)<br>**Topo Leaf**<br>[1080p](final/1920x1080/green-topo-leaf.png) · [1440p](final/2560x1440/green-topo-leaf.png) · [4K](final/3840x2160/green-topo-leaf.png) |
 
-## Generate your own
+## Tự sinh ảnh
 
-You need Node.js. Images are drawn with Skia through [`@napi-rs/canvas`](https://github.com/Brooooooklyn/canvas).
+Cần Node.js. Ảnh vẽ bằng Skia qua [`@napi-rs/canvas`](https://github.com/Brooooooklyn/canvas).
 
 ```bash
 npm install
-node render.js <design A-M> <width> <height> <file.png> [seed] [options]
+node render.js <mẫu A-M> <rộng> <cao> <file.png> [seed] [tuỳ chọn]
 
-# Neon Frog at 1080p, same as the one in final/
+# Neon Frog 1080p, giống bản trong final/
 node render.js B 1920 1080 neon-frog.png
 
-# Flat Hills at 1366x768, seed 42, "cute" frog in the bottom left corner
+# Flat Hills cho màn 1366x768, bố cục khác (seed 42), ếch kiểu cute ở góc trái dưới
 node render.js H 1366 768 hills.png 42 --frog --frogStyle=cute --frogPos=bl
 ```
 
-`./render-all.sh [seed]` (needs zsh) redraws all 16 designs in the three sizes and **overwrites** `final/`. The default
-seed is 7; the same seed always gives the same layout.
+`./render-all.sh [seed]` (cần zsh) vẽ lại cả 16 mẫu ở ba cỡ và **ghi đè** `final/`. Seed mặc định là 7; cùng seed thì ra
+cùng bố cục.
 
-| Code | Design | Code | Design |
+| Mã | Mẫu | Mã | Mẫu |
 | :-: | --- | :-: | --- |
 | `A` | Aurora Ribbons | `H` | Flat Hills |
 | `B` | Neon Frog | `I` | Flat Blobs |
@@ -44,43 +44,42 @@ seed is 7; the same seed always gives the same layout.
 | `F` | Soft Orbs | `M` | Flat Sunburst |
 | `G` | Flat Waves | | |
 
-| Option | Effect |
+| Tuỳ chọn | Tác dụng |
 | --- | --- |
-| `--bright` or `--bright=0..1` | brighter version, for `D`, `E` and `F` |
-| `--frog` | adds the faint frog |
-| `--frogStyle=` | `round` (default), `cute`, `simple`, `flat`, `ghost` |
-| `--frogPos=` | `br` (default), `bl`, `tr`, `tl`, `center` |
-| `--frogSize=`, `--frogOpacity=` | frog size relative to the image height (e.g. `0.09`), opacity `0..1` |
-| `--grain=N` | amount of grain; 5 by default, 0 for the flat designs `G`–`M` |
-| `--ui` | draws a mock GNOME top bar and dock on top, to check that icons and text stay readable |
+| `--bright` hoặc `--bright=0..1` | bản sáng hơn, dùng cho `D`, `E`, `F` |
+| `--frog` | thêm chú ếch mờ |
+| `--frogStyle=` | `round` (mặc định), `cute`, `simple`, `flat`, `ghost` |
+| `--frogPos=` | `br` (mặc định), `bl`, `tr`, `tl`, `center` |
+| `--frogSize=`, `--frogOpacity=` | cỡ ếch theo chiều cao ảnh (vd `0.09`), độ đậm `0..1` |
+| `--grain=N` | độ nhiễu hạt; mặc định 5, các mẫu phẳng `G`–`M` là 0 |
+| `--ui` | vẽ đè thanh trên và dock GNOME giả để xem icon, chữ có dễ đọc không |
 
-For a quick look in the browser, open `generator.html` and add the same options to the URL, e.g.
+Xem nhanh trong trình duyệt: mở `generator.html`, thêm tham số cùng tên vào URL, vd
 `generator.html?concept=D&bright=1&frog=1`.
 
-## VS Code theme: Frog Green
+## Theme VS Code: Frog Green
 
-![Frog Green theme in VS Code](vscode-theme/preview-frog-green.png)
+![Theme Frog Green trong VS Code](vscode-theme/preview-frog-green.png)
 
 ```bash
 code --install-extension vscode-theme/frog-green-theme-1.1.0.vsix
 ```
 
-It has two variants, **Frog Green** and **Frog Green Terminal**. `vscode-theme/extras/gnome-terminal-frog-green.sh`
-creates a GNOME Terminal profile with the same colors. More: [vscode-theme/README.md](vscode-theme/README.md)
-(in Vietnamese).
+Có hai bản **Frog Green** và **Frog Green Terminal**. Kèm script tạo profile cùng màu cho GNOME Terminal:
+`vscode-theme/extras/gnome-terminal-frog-green.sh`. Chi tiết: [vscode-theme/README.md](vscode-theme/README.md).
 
-## VS Code icons: Papirus Teal Dark
+## Icon VS Code: Papirus Teal Dark
 
-<img src="papirus-teal-icons/preview.png" alt="Papirus Teal Dark icons in the VS Code file tree" width="300">
+<img src="papirus-teal-icons/preview.png" alt="Bộ icon Papirus Teal Dark trong cây thư mục VS Code" width="300">
 
 ```bash
 code --install-extension papirus-teal-icons/papirus-teal-dark-icons-1.0.0.vsix
 ```
 
-More, including how to rebuild it: [papirus-teal-icons/README.md](papirus-teal-icons/README.md) (in Vietnamese).
+Chi tiết và cách build lại: [papirus-teal-icons/README.md](papirus-teal-icons/README.md).
 
-## License
+## Giấy phép
 
-- Wallpapers, generator and `vscode-theme/`: MIT, see [LICENSE](LICENSE).
-- `papirus-teal-icons/` only: [GPL-3.0](papirus-teal-icons/LICENSE), an unofficial adaptation of
+- Hình nền, code sinh ảnh và `vscode-theme/`: MIT, xem [LICENSE](LICENSE).
+- Riêng `papirus-teal-icons/`: [GPL-3.0](papirus-teal-icons/LICENSE), chuyển thể không chính thức từ
   [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme).
