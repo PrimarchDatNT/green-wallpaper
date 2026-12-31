@@ -1,13 +1,13 @@
 /* Green wallpaper generator — shared by the browser preview (generator.html) and Node (render.js).
    renderWallpaper(opts, env) -> canvas
-     opts: { w, h, concept: 'A'..'M', seed, grain, ui, bright: 0..1, frog, frogStyle: 'round'|'cute'|'simple'|'flat'|'ghost', frogPos: 'br'|'bl'|'tr'|'tl'|'center', frogOpacity, frogSize }
+     opts: { w, h, concept: 'A'..'U', tone: 'frog'|'emerald'|'lime' (N-U only), seed, grain, ui, bright: 0..1, frog, frogStyle: 'round'|'cute'|'simple'|'flat'|'ghost', frogPos: 'br'|'bl'|'tr'|'tl'|'center', frogOpacity, frogSize }
      env:  { createCanvas(w, h), Path2D }                                                        */
 (function (root) {
 function renderWallpaper(opts, env) {
 const W = opts.w || 2560, H = opts.h || 1440;
 const CONCEPT = String(opts.concept || 'A').toUpperCase();
 const SEED = opts.seed || 7;
-const GRAIN = opts.grain ?? ('GHIJKLM'.includes(CONCEPT) ? 0 : 5);   // flat concepts stay clean
+const GRAIN = opts.grain ?? ('GHIJKLM'.includes(CONCEPT) ? 0 : 'NOPQRSTU'.includes(CONCEPT) ? 1 : 5);   // flat concepts stay clean; 1 only hides banding
 const BR = Math.max(0, Math.min(1, +(opts.bright || 0)));   // 0 = default, 1 = bright variant
 const S = H / 1440;                       // everything is designed at 1440p and scaled
 const cv = env.createCanvas(W, H);
@@ -979,8 +979,331 @@ function conceptM() {
     circle(W / 2 + x * H, y * H, r * H, FP.f3);
 }
 
+// =====================================================================
+// N–U: flat landscapes. Layers of plain shapes colored by one dark -> light ramp (opts.tone);
+// distance is shown only by the step on the ramp and a gradient that fades each layer into mist.
+// =====================================================================
+const TONES = {
+  frog:    ['#050f0a', '#0c3323', '#15693f', '#2fae62', '#8fdc74', '#eafbc8'],   // the theme's own greens
+  emerald: ['#020d09', '#05382b', '#056b4f', '#0fae7c', '#6fe3b6', '#dcfdee'],
+  lime:    ['#060e05', '#183a12', '#34701a', '#6cb327', '#b9ea55', '#f3fcc8']
+};
+const toLin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+const toSrgb = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+function oklab(h) {
+  const [r, g, b] = hex(h).map(toLin);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+function makeTone() {                           // (t in 0..1, alpha) -> css color, interpolated in OKLab so mid tones stay clean
+  const tone = opts.tone || 'frog';
+  if (!Object.hasOwn(TONES, tone)) throw new Error(`unknown tone "${tone}": use ${Object.keys(TONES).join(', ')}`);
+  const stops = TONES[tone].map(oklab);
+  return (t, alpha = 1) => {
+    const p = clamp(t, 0, 1) * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(p)), f = p - k;
+    const [L, a, b] = stops[k].map((v, q) => v + (stops[k + 1][q] - v) * f);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+    const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                 -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s].map(v => Math.round(toSrgb(clamp(v, 0, 1))));
+    return `rgba(${rgb.join(',')},${alpha})`;
+  };
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+function vgrad(y0, y1, ...stops) {              // vertical gradient, stops = [position, color]
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  stops.forEach(([p, c]) => g.addColorStop(p, c));
+  return g;
+}
+const fade = (c, y0, y1, ...ts) => {              // vertical gradient through ramp positions ts, following the ramp in between
+  const n = 6 * (ts.length - 1), at = i => { const q = i / 6, k = Math.min(ts.length - 2, Math.floor(q)); return lerp(ts[k], ts[k + 1], q - k); };
+  return vgrad(y0, y1, ...Array.from({ length: n + 1 }, (_, i) => [i / n, c(at(i))]));
+};
+const wash = fill => { ctx.fillStyle = fill; ctx.fillRect(0, 0, W, H); };
+
+// crest line: sharp peaks (ridged) or soft hills, fractal noise with `rough` falloff
+function crest(N, { base, amp, f, off, rough = 0.5, sharp = false, slope = 0 }) {
+  return x => {
+    const u = (x - W / 2) / H;
+    let s = 0, a = 1, sum = 0, q = f;
+    for (let k = 0; k < 6; k++) {
+      const n = N(u * q + off + k * 17.3, off * 1.7 + k * 3.1);
+      s += a * (sharp ? 1 - 3.2 * Math.abs(n) : 1.7 * n); sum += a; a *= rough; q *= 2.07;
+    }
+    return H * (base - amp * s / sum + slope * u);
+  };
+}
+
+function pine(x, y, h) {                        // adds one conifer to the current path
+  const n = Math.round(clamp(h / H * 40, 6, 13)), side = dir => {
+    const p = [];
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, w = h * 0.21 * Math.pow(t, 0.82) * rr(0.84, 1.12), yy = y - h + h * 0.93 * t;
+      p.push([x + dir * w, yy + h * 0.012], [x + dir * w * 0.42, yy - h * 0.022]);
+    }
+    return p;
+  };
+  const right = side(1), left = side(-1).reverse(), tr = h * 0.016;
+  ctx.moveTo(x, y - h);
+  for (const [a, b] of right) ctx.lineTo(a, b);
+  ctx.lineTo(x + tr, y - h * 0.08); ctx.lineTo(x + tr, y + h * 0.05); ctx.lineTo(x - tr, y + h * 0.05); ctx.lineTo(x - tr, y - h * 0.08);
+  for (const [a, b] of left) ctx.lineTo(a, b);
+  ctx.closePath();
+}
+function pines(yAt, { step, h, fill, where = () => 1 }) {      // a row of conifers standing on a crest line
+  ctx.fillStyle = fill; ctx.beginPath();
+  for (let x = -0.05 * H; x < W + 0.05 * H; x += step * H * rr(0.55, 1.45)) {
+    const k = where((x - W / 2) / H); if (rand() > k) continue;
+    const hh = H * rr(h[0], h[1]) * (0.7 + 0.3 * k);
+    pine(x, yAt(x) + 0.1 * hh + 0.003 * H, hh);
+  }
+  ctx.fill();
+}
+function discWithHalo(c, x, y, r, t, a) {       // sun or moon: a flat disc and two flat rings of light
+  circle(x, y, r * 3.3, c(t, a * 0.55)); circle(x, y, r * 1.95, c(t, a)); circle(x, y, r, c(t));
+}
+function starField(c, n, yMax, keepOut) {
+  for (let i = 0; i < n; i++) {
+    const x = rr(0, W), y = rr(0.045, yMax) * H, big = rand() < 0.12;
+    if (keepOut && keepOut(x, y)) continue;
+    if (big) sparkle(x, y, rr(5, 9) * S, c(0.95, 0.9)); else circle(x, y, rr(0.8, 2) * S, c(0.92, rr(0.35, 0.9)));
+  }
+}
+
+// N — Misty Ridges: mountain ranges stepping out of the morning haze
+function conceptN() {
+  const c = makeTone(), N = makeNoise(SEED);
+  wash(fade(c, 0, 0.72 * H, 0.24, 0.48, 0.8));
+  const sx = W / 2 + 0.36 * H, sy = 0.33 * H;
+  discWithHalo(c, sx, sy, 0.075 * H, 0.98, 0.13);
+  ctx.strokeStyle = c(0.12, 0.75); ctx.lineCap = 'round'; ctx.lineWidth = 2.2 * S;           // birds
+  for (const [bx, by, b] of [[-0.3, 0.02, 1], [-0.36, 0.055, 0.8], [-0.23, 0.06, 0.7], [-0.42, 0.015, 0.6], [-0.17, 0.035, 0.55]]) {
+    const x = sx + bx * H, y = sy + by * H, s = 0.013 * H * b;
+    ctx.beginPath(); ctx.moveTo(x - s, y - s * 0.35); ctx.quadraticCurveTo(x - s * 0.4, y - s * 0.6, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - s * 0.6, x + s, y - s * 0.35); ctx.stroke();
+  }
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const k = i / (n - 1), t = lerp(0.62, 0.04, Math.pow(k, 0.75)), base = lerp(0.56, 1.0, Math.pow(k, 1.1)), amp = lerp(0.2, 0.07, k);
+    const y = crest(N, { base, amp, f: lerp(0.95, 0.8, k), off: 4.7 * i + 1.3, rough: i < 4 ? 0.46 : 0.3, sharp: i < 4 });
+    const fill = vgrad(H * (base - amp * 0.8), H * (base + 0.2), [0, c(t)], [1, c(t + lerp(0.2, 0.05, k))]);
+    if (i === 3) pines(y, { step: 0.02, h: [0.018, 0.032], fill, where: u => 0.8 });
+    if (i === 4) pines(y, { step: 0.026, h: [0.035, 0.06], fill, where: u => 0.75 });
+    if (i === 5) pines(y, { step: 0.036, h: [0.06, 0.105], fill, where: u => 0.7 });
+    if (i === 6) pines(y, { step: 0.055, h: [0.13, 0.24], fill, where: u => smooth(0.25, 0.85, Math.abs(u + 0.1)) });
+    flatFill(y, fill);
+  }
+}
+
+// O — Pine Fog: rows of conifers sinking into fog
+function conceptO() {
+  const c = makeTone(), N = makeNoise(SEED);
+  wash(fade(c, 0, 0.62 * H, 0.2, 0.42, 0.7));
+  discWithHalo(c, W / 2 - 0.42 * H, 0.27 * H, 0.06 * H, 0.95, 0.1);
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    const k = i / (n - 1), t = [0.5, 0.39, 0.28, 0.17, 0.085, 0.015][i], base = [0.53, 0.6, 0.69, 0.81, 0.99, 1.13][i], h = [0.08, 0.12, 0.19, 0.29, 0.44, 0.64][i];
+    const y = crest(N, { base, amp: lerp(0.09, 0.05, k), f: 0.7, off: 5.1 * i + 2.4, rough: 0.3 });
+    const fill = vgrad(H * (base - h * 0.95), H * (base + 0.06), [0, c(t)], [0.4, c(t + 0.02)], [1, c(t + lerp(0.17, 0.12, k))]);
+    pines(y, { step: lerp(0.02, 0.12, k), h: [h * 0.6, h], fill, where: i === n - 1 ? u => smooth(0.2, 0.75, Math.abs(u - 0.12)) : () => 0.93 });
+    flatFill(y, fill);
+  }
+}
+
+// P — Moon Lake: still water mirroring the peaks
+function conceptP() {
+  const c = makeTone(), N = makeNoise(SEED), yh = 0.6 * H, mx = W / 2 + 0.22 * H, my = 0.25 * H, mr = 0.07 * H;
+  const ranges = [0, 1, 2].map(i => crest(N, { base: [0.52, 0.57, 0.598][i], amp: [0.17, 0.09, 0.028][i], f: [0.95, 1.2, 1.9][i], off: 7.7 * i + 3.9, rough: 0.46, sharp: i < 2 }));
+  const land = () => {
+    ranges.forEach((y, i) => flatFill(y, vgrad(H * [0.32, 0.45, 0.56][i], yh, [0, c([0.33, 0.22, 0.12][i])], [1, c([0.45, 0.3, 0.15][i])])));
+  };
+  wash(fade(c, 0, yh, 0.02, 0.18, 0.42));
+  starField(c, 130, 0.4, (x, y) => Math.hypot(x - mx, y - my) < mr * 2.2);
+  discWithHalo(c, mx, my, mr, 0.98, 0.09);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, yh); ctx.clip(); land(); ctx.restore();
+  // water: the same scene upside down, tinted
+  ctx.save(); ctx.beginPath(); ctx.rect(0, yh, W, H - yh); ctx.clip();
+  wash(vgrad(yh, H, [0, c(0.4)], [0.5, c(0.2)], [1, c(0.05)]));
+  ctx.save(); ctx.translate(0, 2 * yh); ctx.scale(1, -1); ctx.globalAlpha = 0.75; land(); ctx.restore();
+  ctx.fillStyle = vgrad(yh, H, [0, c(0.2, 0.1)], [1, c(0.02, 0.75)]); ctx.fillRect(0, yh, W, H - yh);
+  const streak = (x, y, w, h, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(x - w / 2, y, w, h, h / 2); ctx.fill(); };
+  for (let i = 0; i < 34; i++) {                                                            // moonlight on the water
+    const p = Math.pow(i / 33, 1.25), y = yh + (0.012 + 0.33 * p) * H, w = (0.05 + 0.11 * Math.sin(Math.PI * Math.min(1, p * 1.25 + 0.1))) * H * rr(0.35, 1.1);
+    streak(mx + rr(-0.025, 0.025) * H * (0.4 + p), y, w, (0.0022 + 0.0045 * p) * H, c(0.93, lerp(0.85, 0.35, p)));
+  }
+  for (let i = 0; i < 46; i++) { const p = rand(), y = yh + (0.01 + 0.36 * p) * H; streak(rr(0, W), y, rr(0.05, 0.22) * H * (0.4 + p), (0.0012 + 0.002 * p) * H, c(0.6, rr(0.08, 0.2))); }
+  ctx.restore();
+  ctx.fillStyle = c(0.5, 0.5); ctx.fillRect(0, yh - 0.0012 * H, W, 0.0024 * H);
+  // near shore, open in the middle
+  const shore = x => { const u = (x - W / 2) / H; return H * (1.03 - 0.17 * smooth(0.3, 0.95, Math.abs(u + 0.06)) + 0.012 * N(u * 5, 9.1)); };
+  const near = vgrad(0.5 * H, H, [0, c(0.05)], [1, c(0.01)]);
+  pines(shore, { step: 0.05, h: [0.16, 0.42], fill: near, where: u => Math.abs(u + 0.03) < 0.62 ? 0 : smooth(0.4, 0.8, Math.abs(u + 0.03)) });
+  flatFill(shore, near);
+}
+
+// Q — Rice Terraces: flooded steps following the hillside
+function conceptQ() {
+  const c = makeTone(), N = makeNoise(SEED);
+  wash(fade(c, 0, 0.45 * H, 0.26, 0.5, 0.82));
+  discWithHalo(c, W / 2 - 0.4 * H, 0.2 * H, 0.055 * H, 0.98, 0.14);
+  for (let i = 0; i < 3; i++) {
+    const base = 0.36 + 0.05 * i, y = crest(N, { base, amp: 0.13 - 0.03 * i, f: 0.9, off: 6.1 * i + 0.7, rough: 0.42, sharp: true });
+    flatFill(y, vgrad(H * (base - 0.12), H * (base + 0.12), [0, c(0.6 - 0.1 * i)], [1, c(0.74 - 0.1 * i)]));
+  }
+  const y0 = 0.42 * H, M = makeNoise(SEED + 31), hill = (u, p) => {                        // height of the slope, falling toward the viewer
+    const z = 0.32 + p, X = u / z;
+    return 6.4 - 11.5 * Math.pow(p, 0.72) + (2.2 + 1.9 * p) * M(X * 0.8 + 3.3, Math.log(z) * 1.5 + 1.7) + 0.55 * M(X * 1.7 + 7.7, Math.log(z) * 3.4) + 0.35 * u;
+  };
+  const edge = crest(N, { base: 0.455, amp: 0.035, f: 0.8, off: 30.4, rough: 0.3 }), img = ctx.getImageData(0, 0, W, H), d = img.data;
+  const lut = Array.from({ length: 513 }, (_, i) => c(i / 512).match(/\d+/g).slice(0, 3).map(Number)), tone = t => lut[Math.round(clamp(t, 0, 1) * 512)];
+  const jitter = Array.from({ length: 64 }, () => rr(-0.05, 0.05));
+  for (let x = 0; x < W; x++) {
+    const u = (x + 0.5 - W / 2) / H, top = Math.max(0, Math.floor(edge(x)));
+    for (let y = top; y < H; y++) {
+      const p = clamp((y + 0.5 - y0) / (H - y0), 0, 1), h = hill(u, p), step = Math.floor(h), f = h - step, 
+        sl = Math.hypot(hill(u, p + 1 / (H - y0)) - h, hill(u + 1 / H, p) - h) + 1e-4;              // steps per px, for antialiased edges
+      const sun = Math.exp(-((u + 0.3) ** 2) * 1.1), base = lerp(0.62, 0.27, Math.pow(p, 0.8)) + jitter[(step + 640) % 64];
+      const water = base + 0.2 * sun * (1 - 0.45 * p) + 0.1 * (f - 0.5), wall = lerp(0.36, 0.05, Math.pow(p, 0.6)), lip = wall + 0.2;
+      // from the edge of the upper step (f near 1) down: earth wall, then water, then the grass lip (f near 0)
+      const w1 = smooth(0.72 - sl, 0.72 + sl, f), w2 = 1 - smooth(0.09 - sl, 0.09 + sl, f), 
+        seam = Math.max(0, 0.5 - Math.min(f, 1 - f) / sl), t = lerp(lerp(lerp(water, wall, w1), lip, w2), f < 0.5 ? wall : lip, seam);
+      const cov = clamp(y + 1 - edge(x), 0, 1), q = tone(t), k = (y * W + x) * 4;
+      for (let m = 0; m < 3; m++) d[k + m] = lerp(d[k + m], q[m], cov);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  pines(edge, { step: 0.03, h: [0.03, 0.055], fill: c(0.2), where: u => (u > 0.32 && u < 0.62) || u < -0.72 ? 0.85 : 0 });
+}
+
+// R — Bamboo: stalks in receding planes
+function conceptR() {
+  const c = makeTone();
+  wash(fade(c, 0, H, 0.6, 0.52, 0.24));
+  discWithHalo(c, W / 2 + 0.28 * H, 0.34 * H, 0.1 * H, 0.96, 0.14);
+  const leaf1 = (x, y, len, ang, col) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * 0.3, -len * 0.105, len, 0); ctx.quadraticCurveTo(len * 0.3, len * 0.085, 0, 0); ctx.fill(); ctx.restore();
+  };
+  const planes = [[15, 0.011, 0.47, 0.05], [10, 0.02, 0.34, 0.075], [7, 0.034, 0.2, 0.11], [4, 0.058, 0.06, 0.17]];
+  planes.forEach(([n, w0, t, len], pi) => {
+    for (let i = 0; i < n; i++) {
+      const q = pi === 3 ? [0.045, 0.17, 0.86, 0.965][i] : (i + rr(0.15, 0.85)) / n, w = w0 * H * rr(0.82, 1.12);
+      ctx.save(); ctx.translate(q * W, H * 1.03); ctx.rotate(rr(-0.045, 0.045));
+      const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+      g.addColorStop(0, c(t + 0.13)); g.addColorStop(0.3, c(t + 0.06)); g.addColorStop(1, c(t - 0.03));
+      let y = 0; const seg = w * rr(5.4, 6.8), sprigs = [];
+      while (y > -1.12 * H) {
+        const s = seg * rr(0.92, 1.08);
+        ctx.fillStyle = g; ctx.fillRect(-w / 2, y - s, w, s + 1);
+        ctx.fillStyle = c(t - 0.05); ctx.beginPath(); ctx.roundRect(-w * 0.55, y - s - w * 0.05, w * 1.1, w * 0.1, w * 0.05); ctx.fill();
+        ctx.fillStyle = c(t + 0.2); ctx.beginPath(); ctx.roundRect(-w * 0.55, y - s - w * 0.13, w * 1.1, w * 0.08, w * 0.04); ctx.fill();
+        y -= s;
+        if (y < -0.3 * H && rand() < 0.42) sprigs.push([y, rand() < 0.5 ? -1 : 1]);
+      }
+      for (const [sy, dir] of sprigs) {
+        const L = len * H * rr(0.8, 1.2), ex = dir * L * 0.75, ey = sy - L * 0.32;
+        ctx.strokeStyle = c(t); ctx.lineWidth = Math.max(1, w * 0.09); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(dir * w * 0.45, sy); ctx.quadraticCurveTo(ex * 0.5, sy - L * 0.32, ex, ey); ctx.stroke();
+        for (let m = 0; m < 5; m++) { const a = 0.95 - 0.38 * m + rr(-0.1, 0.1); leaf1(ex * (1 - 0.06 * m), ey, L * rr(0.75, 1.05), dir > 0 ? a : Math.PI - a, c(t + (m % 2 ? 0.05 : 0))); }
+      }
+      ctx.restore();
+    }
+    if (pi < 3) wash(vgrad(0, H, [0, c(0.62, 0.09)], [1, c(0.4, 0.2)]));                          // haze between the planes
+  });
+}
+
+// S — Aurora: curtains of light over a dark ridge
+function conceptS() {
+  const c = makeTone(), N = makeNoise(SEED);
+  wash(fade(c, 0, 0.85 * H, 0.01, 0.1, 0.28));
+  starField(c, 170, 0.62);
+  const col = Math.max(1, Math.round(1.5 * S));
+  for (const [base, tall, a, off, hi] of [[0.42, 0.34, 0.42, 3.3, 0.56], [0.57, 0.44, 0.95, 9.2, 0.72], [0.69, 0.28, 0.6, 15.8, 0.62]]) {
+    for (let x = 0; x < W; x += col) {
+      const u = (x - W / 2) / H;
+      const y = H * (base + 0.2 * N(u * 0.75 + off, off) + 0.05 * N(u * 2.4 + off, 2.2) - 0.05 * u);
+      const ray = 0.62 + 0.55 * N(u * 7 + off, 5.5) + 0.3 * N(u * 23, off), h = H * tall * clamp(ray + 0.3, 0.25, 1.5);
+      const al = a * clamp(0.75 + 0.9 * N(u * 1.6 + off, 8.8), 0.12, 1) * clamp(0.75 + 0.5 * ray, 0.5, 1.15);
+      ctx.fillStyle = vgrad(y - h, y + 0.012 * H, [0, c(0.42, 0)], [0.5, c(0.5, al * 0.3)], [0.82, c(hi - 0.1, al * 0.72)], [0.95, c(hi, al)], [1, c(hi, 0)]);
+      ctx.fillRect(x, y - h, col, h + 0.012 * H);
+    }
+  }
+  const far = crest(N, { base: 0.82, amp: 0.13, f: 0.9, off: 2.1, rough: 0.46, sharp: true });
+  flatFill(far, vgrad(0.68 * H, 0.95 * H, [0, c(0.15)], [1, c(0.24)]));
+  const mid = crest(N, { base: 0.89, amp: 0.05, f: 0.9, off: 8.4, rough: 0.35 }), midFill = vgrad(0.8 * H, H, [0, c(0.085)], [1, c(0.14)]);
+  pines(mid, { step: 0.024, h: [0.03, 0.06], fill: midFill, where: () => 0.9 }); flatFill(mid, midFill);
+  const near = crest(N, { base: 0.99, amp: 0.05, f: 0.7, off: 12.6, rough: 0.3 });
+  pines(near, { step: 0.045, h: [0.09, 0.22], fill: c(0.02), where: u => smooth(0.1, 0.8, Math.abs(u + 0.25)) }); flatFill(near, c(0.02));
+}
+
+// T — River Valley: a bright river winding down from the hills
+function conceptT() {
+  const c = makeTone(), N = makeNoise(SEED), yh = 0.47 * H;
+  wash(fade(c, 0, yh, 0.24, 0.5, 0.82));
+  discWithHalo(c, W / 2 + 0.06 * H, 0.35 * H, 0.07 * H, 0.98, 0.14);
+  for (let i = 0; i < 4; i++) {
+    const base = 0.44 + 0.022 * i, y = crest(N, { base, amp: 0.17 - 0.035 * i, f: 0.95 + 0.1 * i, off: 5.3 * i + 6.2, rough: 0.45, sharp: true });
+    const y2 = x => { const u = Math.abs((x - W / 2) / H - 0.06); return y(x) + H * 0.1 * (1 - smooth(0, 0.55, u)); };           // a gap where the river comes from
+    flatFill(y2, vgrad(H * (base - 0.14), H * (base + 0.08), [0, c(0.62 - 0.1 * i)], [1, c(0.76 - 0.09 * i)]));
+  }
+  const plain = i => { const p = i / 6, base = lerp(0.49, 1.0, Math.pow(p, 1.3)); return [p, crest(N, { base, amp: i ? 0.012 + 0.03 * p : 0, f: 0.8, off: 3.7 * i + 21, rough: 0.3 })]; };
+  for (let i = 0; i < 7; i++) { const [p, y] = plain(i); flatFill(y, c(lerp(0.5, 0.13, Math.pow(p, 0.7)))); }
+  const mid = p => W / 2 + H * (0.06 + 0.42 * Math.sin(p * 5.4 - 0.2) * Math.pow(p, 0.8) * (1 - 0.25 * p)), half = p => H * (0.004 + 0.17 * Math.pow(p, 1.8));
+  const river = (grow, fill) => {
+    ctx.fillStyle = fill; ctx.beginPath();
+    for (let i = 0; i <= 160; i++) { const p = i / 160 * 1.05; ctx.lineTo(mid(p) - half(p) * (1 + 0.18 * N(p * 6, 1.1)) - grow * p, yh + 0.02 * H + p * (H - yh)); }
+    for (let i = 160; i >= 0; i--) { const p = i / 160 * 1.05; ctx.lineTo(mid(p) + half(p) * (1 + 0.18 * N(p * 6, 7.7)) + grow * p, yh + 0.02 * H + p * (H - yh)); }
+    ctx.closePath(); ctx.fill();
+  };
+  river(0.014 * H, c(0.1, 0.45));
+  river(0, vgrad(yh, H, [0, c(0.95)], [0.45, c(0.78)], [1, c(0.48)]));
+  const trees = [];
+  for (let i = 0; i < 260; i++) { const p = Math.pow(rand(), 0.75), x = rr(-0.02, 1.02) * W; if (p > 0.07) trees.push([p, x]); }
+  trees.sort((a, b) => a[0] - b[0]);
+  for (const [p, x] of trees) {
+    const y = yh + 0.02 * H + p * (H - yh), h = H * (0.018 + 0.23 * Math.pow(p, 1.25)) * rr(0.75, 1.15), d = Math.abs(x - mid(p));
+    if (d < half(p) * 1.25 + 0.05 * H * p + 0.012 * H || (p > 0.45 && d < 0.5 * H * p)) continue;
+    const t = lerp(0.42, 0.03, Math.pow(p, 0.6));
+    ctx.fillStyle = vgrad(y - h, y, [0, c(t)], [1, c(t + 0.05)]); ctx.beginPath(); pine(x, y, h); ctx.fill();
+  }
+}
+
+// U — Lily Pond: pads and lotus flowers from above, clear water in the middle
+function conceptU() {
+  const c = makeTone();
+  let g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, c(0.2)); g.addColorStop(0.5, c(0.12)); g.addColorStop(1, c(0.06)); wash(g);
+  ctx.lineWidth = 1.6 * S;
+  for (const [x, y, n] of [[-0.12, 0.42, 5], [0.42, 0.68, 4]]) for (let i = 1; i <= n; i++) { ctx.strokeStyle = c(0.55, 0.26 * (1 - i / (n + 1))); ctx.beginPath(); ctx.arc(W / 2 + x * H, y * H, (0.03 + 0.045 * i) * H, 0, Math.PI * 2); ctx.stroke(); }
+  const pads = [], asp = W / H / 2;
+  const free = (x, y, r, gap) => pads.every(p => Math.hypot(p[0] - x, p[1] - y) > (p[2] + r) * gap);
+  for (const [lo, hi, tries, gap] of [[0.12, 0.165, 260, 0.99], [0.065, 0.1, 420, 1.03], [0.025, 0.045, 420, 1.12]]) for (let i = 0; i < tries; i++) {
+    const x = rr(-asp - 0.05, asp + 0.05), y = rr(-0.05, 1.05), r = rr(lo, hi), e = Math.hypot((x + 0.02) / (asp * 0.98), (y - 0.5) / 0.66);
+    if (e > 0.8 + 0.12 * Math.sin(Math.atan2(y - 0.5, x) * 3 + 0.6) && free(x, y, r, gap)) pads.push([x, y, r]);
+  }
+  for (const [x, y, r0] of pads) {
+    const X = W / 2 + x * H, Y = y * H, r = r0 * H, a = rr(0, 6.28), cut = rr(0.13, 0.24), t = rr(0.34, 0.58);
+    const shape = (dx, dy) => { ctx.beginPath(); ctx.moveTo(X + dx + Math.cos(a) * r * 0.08, Y + dy + Math.sin(a) * r * 0.08); ctx.arc(X + dx, Y + dy, r, a + cut, a - cut + Math.PI * 2); ctx.closePath(); };
+    ctx.fillStyle = c(0, 0.38); shape(0.012 * H, 0.016 * H); ctx.fill();
+    g = ctx.createLinearGradient(X - r * 0.7, Y - r * 0.7, X + r * 0.7, Y + r * 0.7); g.addColorStop(0, c(t + 0.14)); g.addColorStop(1, c(t - 0.08));
+    ctx.fillStyle = g; shape(0, 0); ctx.fill();
+    ctx.strokeStyle = c(t + 0.26, 0.4); ctx.lineWidth = Math.max(1, r * 0.012); ctx.lineCap = 'round';
+    for (let v = 0; v < 11; v++) { const b = a + cut + 0.2 + (Math.PI * 2 - 2 * cut - 0.4) * v / 10; ctx.beginPath(); ctx.moveTo(X + Math.cos(b) * r * 0.1, Y + Math.sin(b) * r * 0.1); ctx.lineTo(X + Math.cos(b) * r * 0.86, Y + Math.sin(b) * r * 0.86); ctx.stroke(); }
+  }
+  const lotus = (x, y, r) => {
+    const X = W / 2 + x * H, Y = y * H, R = r * H, turn = rr(0, 1);
+    const ring = (n, len, wid, off, t0, t1) => { for (let i = 0; i < n; i++) {
+      ctx.save(); ctx.translate(X, Y); ctx.rotate(turn + off + i * Math.PI * 2 / n);
+      const p = ctx.createLinearGradient(0, 0, len, 0); p.addColorStop(0, c(t0)); p.addColorStop(1, c(t1)); ctx.fillStyle = p;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(len * 0.35, -wid, len * 0.8, -wid * 0.7, len, 0); ctx.bezierCurveTo(len * 0.8, wid * 0.7, len * 0.35, wid, 0, 0); ctx.fill(); ctx.restore(); } };
+    circle(X + 0.01 * H, Y + 0.014 * H, R * 0.86, c(0, 0.3));
+    ring(9, R, R * 0.3, 0, 0.62, 0.88); ring(9, R * 0.8, R * 0.26, 0.35, 0.72, 0.95); ring(7, R * 0.55, R * 0.2, 0.1, 0.8, 1); circle(X, Y, R * 0.15, c(0.7));
+  };
+  lotus(-asp * 0.72, 0.7, 0.085); lotus(-asp * 0.58, 0.86, 0.055); lotus(asp * 0.7, 0.24, 0.075);
+}
+
 ({ A: conceptA, B: conceptB, C: conceptC, D: conceptD, E: conceptE, F: conceptF, G: conceptG, H: conceptH,
-   I: conceptI, J: conceptJ, K: conceptK, L: conceptL, M: conceptM })[CONCEPT]();
+   I: conceptI, J: conceptJ, K: conceptK, L: conceptL, M: conceptM,
+   N: conceptN, O: conceptO, P: conceptP, Q: conceptQ, R: conceptR, S: conceptS, T: conceptT, U: conceptU })[CONCEPT]();
 if (opts.frog) {
   // frog spans x ±1.1R, y -0.6R..+0.9R around its anchor; pos = br | bl | tr | tl | center
   const pos = opts.frogPos || 'br', fr = H * (opts.frogSize || (pos === 'center' ? 0.27 : 0.09)), m = H * 0.055;
