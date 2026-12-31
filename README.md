@@ -1,5 +1,7 @@
 # Green Wallpaper
 
+**Tiếng Việt** · [English](README.en.md)
+
 16 hình nền xanh lá tông tối có chú ếch, kèm code sinh ảnh, theme VS Code **Frog Green** và bộ icon **Papirus Teal Dark**
 cùng tông màu.
 
