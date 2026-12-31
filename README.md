@@ -78,6 +78,6 @@ Chi tiết và cách build lại: [papirus-teal-icons/README.md](papirus-teal-ic
 
 ## Giấy phép
 
-- `vscode-theme/`: MIT.
-- `papirus-teal-icons/`: GPL-3.0, chuyển thể không chính thức từ
+- Hình nền, code sinh ảnh và `vscode-theme/`: MIT, xem [LICENSE](LICENSE).
+- Riêng `papirus-teal-icons/`: [GPL-3.0](papirus-teal-icons/LICENSE), chuyển thể không chính thức từ
   [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme).
