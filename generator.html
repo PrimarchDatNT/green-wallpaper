@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Green Wallpaper Generator</title>
+<!--
+  Browser preview. URL params:
+    concept = A Aurora Ribbons | B Geometric Frog | C Topo Leaf | D Fluid Folds | E Liquid | F Soft Orbs | G Flat Waves | H Flat Hills
+              | I Flat Blobs | J Bauhaus Tiles | K Flat Terraces | L Flat Leaves | M Sunburst
+    bright  = 0..1 brighter variant (D, E, F)
+    frog=1  = faint white frog mascot overlay (frogStyle = round|cute|simple|flat|ghost, frogPos = br|bl|tr|tl|center, frogSize, frogOpacity = 0..1)
+    w, h    = output size in px (default 2560x1440)
+    seed    = random seed (default 7)
+    grain   = grain amount in 8-bit levels (default 5; 0 for flat G–M)
+    ui=1    = overlay a mock GNOME top bar + Ubuntu dock
+  Final PNGs are rendered with render.js (Node), which uses the same wallpaper.js.
+-->
+<style>
+  html, body { margin: 0; background: #030604; }
+  canvas { display: block; max-width: 100vw; height: auto; }
+</style>
+</head>
+<body>
+<script src="wallpaper.js"></script>
+<script>
+  const P = new URLSearchParams(location.search);
+  const cv = renderWallpaper({
+    w: +P.get('w') || 2560, h: +P.get('h') || 1440,
+    concept: P.get('concept') || 'A', seed: +P.get('seed') || 7,
+    grain: P.has('grain') ? +P.get('grain') : undefined, ui: P.get('ui') === '1',
+    bright: +(P.get('bright') || 0), frog: P.get('frog') === '1', frogStyle: P.get('frogStyle') || 'round', frogPos: P.get('frogPos') || 'br',
+    frogSize: P.has('frogSize') ? +P.get('frogSize') : undefined,
+    frogOpacity: P.has('frogOpacity') ? +P.get('frogOpacity') : undefined
+  }, {
+    createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }),
+    Path2D
+  });
+  document.body.appendChild(cv);
+</script>
+</body>
+</html>

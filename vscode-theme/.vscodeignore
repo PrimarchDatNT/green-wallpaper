@@ -1,0 +1,5 @@
+build-themes.js
+preview.js
+preview*.png
+extras/**
+*.vsix
